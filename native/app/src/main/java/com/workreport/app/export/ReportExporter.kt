@@ -9,6 +9,7 @@ import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import com.workreport.app.data.storage.StorageLocation
 import com.workreport.app.domain.model.SensitiveWord
+import com.workreport.app.domain.model.WeekRef
 import com.workreport.app.util.DateUtils
 import com.workreport.app.util.MaskAnchor
 import com.workreport.app.util.SensitiveWordEngine
@@ -75,9 +76,25 @@ class ReportExporter(
          * 文件名、内容、密码、ZIP 内部结构**一个字都不改**。
          */
         storage: StorageLocation? = null,
+        /**
+         * 手动指定的周次（v2.2.0 起）。
+         *
+         * 为 null 时沿用旧行为：按「本周工作时间」的起始日自动算周次。
+         *
+         * ⚠️ 红线：这里只决定**文件名里的年月周**；
+         * 默认解压密码取的是「本周工作时间」的周四（beta3 起与周次无关）。
+         * 文件名格式、Excel 内容与样式、ZIP 内部结构**一个字都不改**。
+         */
+        weekOverride: WeekRef? = null,
+        /**
+         * 手动指定的解压密码（v2.2.0 起）。
+         *
+         * 为 null 时沿用旧行为：取「本周工作时间」的周四日期（yyyyMMdd）。
+         */
+        passwordOverride: String? = null,
     ): ExportResult {
         // 命名与密码规则集中在 ReportNaming 里（可单元测试，避免改动时破坏兼容性）
-        val plan = ReportNaming.plan(userName, timeRangeText)
+        val plan = ReportNaming.plan(userName, timeRangeText, weekOverride, passwordOverride)
         val password = plan.password
         val weekNum = plan.weekNum
         val year = plan.year
@@ -147,6 +164,11 @@ class ReportExporter(
      *
      * ⚠️ 文件名原样使用，**不做任何改名**。
      *    加「(1)」后缀会破坏红线 —— 下载目录 / 邮件附件 / 系统分享必须是同一个名字。
+     *
+     * ⚠️ beta 版与正式版**行为完全一致**，都写系统「下载」目录。
+     *    （v2.2.0 beta1~beta4 曾经让 beta 跳过这一步，
+     *    结果用户生成完在「下载」目录里找不到文件，
+     *    而界面却提示「已生成」—— 这属于「提示与事实不符」，已彻底改掉。）
      */
     fun saveOutside(source: File, displayName: String, storage: StorageLocation?): Boolean {
         if (storage != null && storage.treeUri.value != null) {

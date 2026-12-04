@@ -126,20 +126,30 @@ class SearchAndShortcutTest {
 
     // ---------------- 2. 时间范围快捷 ----------------
 
+    /**
+     * v2.2.0 beta3：快捷项从「两个按钮」换成了**日历** + 上一周/本周/下一周，
+     * 但「不许自己拼日期字符串」这条规矩一点没变。
+     */
     @Test
-    fun `时间范围快捷项必须复用 DateUtils 不能自己拼字符串`() {
-        val screen = read("ui/home/HomeScreen.kt")
+    fun `时间范围必须复用 DateUtils 不能自己拼字符串`() {
+        val viewModel = read("ui/home/HomeViewModel.kt")
         assertTrue(
-            "快捷项应调用 DateUtils 的现成函数",
-            screen.contains("DateUtils.currentWeekRangeText()"),
+            "「本周」应调用 DateUtils 的现成函数",
+            viewModel.contains("DateUtils.currentWeekRangeText()"),
         )
         assertTrue(
-            "快捷项应调用 DateUtils 的现成函数",
-            screen.contains("DateUtils.previousWeekRangeText()"),
+            "挪周应复用 DateUtils 的格式化",
+            viewModel.contains("DateUtils.fmtDate("),
         )
+        val weekRange = read("util/WeekRange.kt")
         assertTrue(
-            "快捷组件应存在",
-            screen.contains("fun TimeRangeShortcuts"),
+            "范围文本应集中在 WeekRange 里生成，并复用 DateUtils 的格式化",
+            weekRange.contains("DateUtils.fmtDate("),
+        )
+        val calendar = read("ui/home/WeekCalendarSheet.kt")
+        assertTrue(
+            "日历要能算出选中那一周的周日",
+            calendar.contains("WeekRange.sundayOf("),
         )
     }
 

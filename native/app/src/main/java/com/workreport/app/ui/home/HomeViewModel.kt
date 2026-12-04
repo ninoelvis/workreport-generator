@@ -7,11 +7,15 @@ import com.workreport.app.ServiceLocator
 import com.workreport.app.data.local.ReportDraft
 import com.workreport.app.data.local.ReportEntity
 import com.workreport.app.data.local.SettingsStore
+import com.workreport.app.domain.model.PasswordMode
 import com.workreport.app.domain.model.ShortcutSlot
 import com.workreport.app.domain.model.ShortcutTemplate
+import com.workreport.app.domain.model.WeekRef
 import com.workreport.app.data.repository.ReportRepository
 import com.workreport.app.domain.model.SensitiveWord
 import com.workreport.app.util.DateUtils
+import com.workreport.app.util.WeekOptions
+import com.workreport.app.util.WeekRange
 import com.workreport.app.util.MailApp
 import com.workreport.app.util.MailHelper
 import com.workreport.app.util.MaskAnchor
@@ -52,6 +56,25 @@ data class HomeUiState(
     val weekLabel: String = "",
     val password: String = "",
     val fileName: String = "",
+    /**
+     * 当前生效的周次（年+月+第几周）。
+     *
+     * v2.2.0 起周次可以被手动指定：跨月的周默认算「11月第5周」，
+     * 用户可以改成「12月第1周」，文件名与 Excel 标题的月份跟着一起改。
+     *
+     * ⚠️ v2.2.0 beta3：**周次与解压密码彻底解耦** ——
+     *    周次只是「这一周叫什么名字」，只影响文件名年月周与 Excel 标题月份，
+     *    **绝不影响解压密码**。密码只跟着「本周工作时间」走。
+     */
+    val weekRef: WeekRef? = null,
+    /** 周次是否被用户手动指定过（手动模式下它就是用户给这周起的名字） */
+    val weekManual: Boolean = false,
+    /** 手动指定的解压密码；null = 跟随本周工作时间的周四 */
+    val passwordOverride: String? = null,
+    /** 密码输入模式：日期密码 / 自定义密码 */
+    val passwordMode: PasswordMode = PasswordMode.DATE,
+    /** 时间范围不是完整一周时（起始日不是周日），提示用户 */
+    val partialWeek: Boolean = false,
     val generating: Boolean = false,
     /** 本次脱敏中被放行的**具体出现位置**（这些处保持原文不替换） */
     val maskExcluded: Set<MaskAnchor> = emptySet(),
@@ -278,6 +301,12 @@ class HomeViewModel(
             planWorks = draft.planWorks,
             records = draft.records,
             recordInput = draft.recordInput,
+            // v2.2.0：恢复周次与密码的临时设置
+            weekRef = draft.weekRef,
+            // 草稿里「手动」但没有周次（老版本或异常情况）→ 当作自动模式。
+            weekManual = draft.weekManual && draft.weekRef != null,
+            passwordOverride = draft.passwordOverride,
+            passwordMode = draft.passwordMode,
         )
         recompute(settings.sensitiveWords.value)
     }
@@ -295,6 +324,149 @@ class HomeViewModel(
         recompute(settings.sensitiveWords.value)
         persistDraft()
     }
+
+    // ---------------- 周次（v2.2.0）----------------
+
+    /**
+     * 手动指定周次。
+     *
+     * 改了之后：文件名里的年月周、Excel 标题的月份跟着变（格式都不变）。
+     *
+     * ⚠️ **解压密码一个字符都不变** —— 密码跟的是「本周工作时间」，
+     *    不是周次。这条是 beta3 的核心，单元测试守着。
+     */
+    fun onWeekPick(ref: WeekRef) {
+        val s = _state.value
+        _state.value = s.copy(
+            weekRef = ref,
+            weekManual = true,
+        )
+        recompute(settings.sensitiveWords.value)
+        persistDraft()
+    }
+
+    /** 撤销手动指定，周次回到按日期自动算 */
+    fun onWeekManualReset() {
+        val s = _state.value
+        _state.value = s.copy(
+            weekManual = false,
+            weekRef = null,
+        )
+        recompute(settings.sensitiveWords.value)
+        persistDraft()
+    }
+
+    /**
+     * 日历选了某一整天 → 选中它所在的**那一整周**（周日 ~ 周六）。
+     *
+     * @param sunday 那一周的周日
+     */
+    fun onWeekRangePick(sunday: Date) {
+        val range = WeekRange.rangeText(sunday)
+        val s = _state.value
+        if (s.timeRange == range) return
+        _state.value = s.copy(timeRange = range)
+        settings.setLastTimeRange(range)
+        recompute(settings.sensitiveWords.value)
+        persistDraft()
+    }
+
+    /**
+     * 「上一周 / 本周 / 下一周」—— 只挪**本周工作时间**。
+     *
+     *  - [delta] = -1 / 0 / +1
+     *  - ±1：时间范围整体挪 7 天
+     *  - 0：「本周」= 今天所在的那一周（与旧版行为一致）
+     *
+     * ⚠️ v2.2.0 beta3：**周次标签不动**。
+     *    周次是用户给这周起的名字，手动指定过就一直是它；
+     *    没指定过才跟着日期自动重算。
+     *    （旧 beta 会把周次一起顺延，那正是「周次影响密码」的根源，已拿掉。）
+     */
+    fun shiftWeek(delta: Int) {
+        val s = _state.value
+        val parsed = DateUtils.parseDateRange(s.timeRange) ?: return
+        val (start, end) = parsed
+
+        val newRange = if (delta == 0) {
+            DateUtils.currentWeekRangeText()
+        } else {
+            val days = 7 * delta
+            "${DateUtils.fmtDate(addDays(start, days))}-${DateUtils.fmtDate(addDays(end, days))}"
+        }
+        if (newRange == s.timeRange) return
+
+        _state.value = s.copy(timeRange = newRange)
+        settings.setLastTimeRange(newRange)
+        recompute(settings.sensitiveWords.value)
+        persistDraft()
+    }
+
+    // ---------------- 解压密码（v2.2.0）----------------
+
+    /**
+     * 密码弹层「确定」：**日期模式**下提交一个具体日期。
+     *
+     * ⚠️ 提交的就是「用户选中的那一天」，不是自动默认值 ——
+     *    如果它恰好等于默认值，[WeekOptions.effectivePasswordOverride]
+     *    会在 [recompute] 里把它当成「没改过」，
+     *    密码继续跟随本周工作时间（beta2 的「密码被锁死」就是这么来的）。
+     */
+    fun onPasswordDatePick(date: Date) {
+        val s = _state.value
+        _state.value = s.copy(
+            passwordMode = PasswordMode.DATE,
+            passwordOverride = DateUtils.fmtDate8(date),
+        )
+        recompute(settings.sensitiveWords.value)
+        persistDraft()
+    }
+
+    /**
+     * 密码弹层「确定」：**自定义模式**下提交一个字符串。
+     *
+     * 留空 = 回到默认（跟随本周工作时间的周四）。
+     */
+    fun onPasswordCustomPick(value: String) {
+        val s = _state.value
+        _state.value = s.copy(
+            passwordMode = PasswordMode.CUSTOM,
+            passwordOverride = value.trim().takeIf { it.isNotBlank() },
+        )
+        recompute(settings.sensitiveWords.value)
+        persistDraft()
+    }
+
+    /** 切换密码输入模式（不清空已设的手动密码） */
+    fun onPasswordModeChange(mode: PasswordMode) {
+        val s = _state.value
+        if (mode == s.passwordMode) return
+        _state.value = s.copy(passwordMode = mode)
+        recompute(settings.sensitiveWords.value)
+        persistDraft()
+    }
+
+    /** 手动改密码（清空则回到默认值） */
+    fun onPasswordOverrideChange(value: String?) {
+        val s = _state.value
+        val trimmed = value?.trim()
+        _state.value = s.copy(passwordOverride = trimmed?.takeIf { it.isNotBlank() })
+        recompute(settings.sensitiveWords.value)
+        persistDraft()
+    }
+
+    /** 恢复默认密码（本周工作时间的周四） */
+    fun onPasswordReset() {
+        val s = _state.value
+        _state.value = s.copy(passwordMode = PasswordMode.DATE, passwordOverride = null)
+        recompute(settings.sensitiveWords.value)
+        persistDraft()
+    }
+
+    private fun addDays(date: Date, days: Int): Date = Calendar.getInstance().apply {
+        time = date
+        add(Calendar.DAY_OF_MONTH, days)
+    }.time
 
     fun onTitleChange(value: String) {
         titleManual = true
@@ -437,6 +609,14 @@ class HomeViewModel(
                     planWorks = s.planWorks,
                     sensitiveWords = settings.sensitiveWords.value,
                     excludedAnchors = s.maskExcluded,
+                    // v2.2.0：把生效的周次与密码覆盖传下去，
+                    // 保证「界面显示的」与「导出出来的」永远是同一个
+                    //
+                    // ⚠️ beta3：**只有手动指定过周次才传覆盖**。
+                    //    没指定就传 null —— 让命名逻辑自己按旧版算法算，
+                    //    这样默认路径的产物与 v2.1.2 逐字节一致（红线）。
+                    weekOverride = if (s.weekManual) s.weekRef else null,
+                    passwordOverride = s.passwordOverride,
                 )
             }.onSuccess { result ->
                 // 周报已经产出：把「工作记录」和「周报内容」清空，
@@ -494,6 +674,11 @@ class HomeViewModel(
                 planWorks = s.planWorks,
                 records = _records.value,
                 recordInput = s.recordInput,
+                // v2.2.0：周次与密码的临时设置也要暂存，中途退出别丢
+                weekRef = s.weekRef,
+                weekManual = s.weekManual,
+                passwordOverride = s.passwordOverride,
+                passwordMode = s.passwordMode,
             ),
         )
     }
@@ -504,21 +689,74 @@ class HomeViewModel(
         val s = _state.value
         val parsed = DateUtils.parseDateRange(s.timeRange)
         if (parsed == null) {
+            // 日期还没填好（或填错了）。
+            //
+            // ⚠️ 用户手动定过周次时**不能把周次弄丢** ——
+            //    否则他改完日期回来，发现文件名里的年月周被重置了。
+            //    所以手动模式下继续按那个周次显示文件名与默认密码。
+            val keepWeek = if (s.weekManual) s.weekRef else null
+            val keepLabel = keepWeek?.let { "${it.year}年${it.month}月第${it.weekNum}周" } ?: ""
+            val keepName = s.userName.trim().ifEmpty { "姓名" }
+            val keepEffective = WeekOptions.effectivePasswordOverride(s.passwordOverride, "", null, s.passwordMode)
             _state.value = s.copy(
                 previewDone = "", previewPlan = "",
-                weekLabel = "", password = "", fileName = "",
+                weekLabel = keepLabel,
+                password = keepEffective ?: "",
+                fileName = if (keepLabel.isEmpty()) "" else "${keepName}-${keepLabel}工作报告.zip",
+                weekRef = keepWeek,
+                partialWeek = false,
+                passwordOverride = keepEffective,
             )
             return
         }
         val sunday = parsed.first
-        val thursday = DateUtils.getThursday(sunday)
-        val password = DateUtils.fmtDate8(thursday)
-        val weekNum = DateUtils.getWeekOfMonth(sunday)
-        val c = Calendar.getInstance().apply { time = sunday }
-        val year = c.get(Calendar.YEAR)
-        val month = c.get(Calendar.MONTH) + 1
+
+        // ── 周次（v2.2.0）────────────────────────────────────────────
+        // 手动指定过就沿用用户的；没指定过就按**旧版那套算法**自动算。
+        //
+        // ⚠️ 用旧算法（而不是自己另算一套）是红线要求：
+        //    文件名里的「第 N 周」当年就是这么算的，
+        //    换成别的算法会让导出的文件名跟 v2.1.2 对不上。
+        val weekRef: WeekRef = if (s.weekManual && s.weekRef != null) {
+            s.weekRef
+        } else {
+            // ⚠️ 用与旧版**逐字一致**的算法 ——
+            //    这样导出的文件名跟 v2.1.2 一模一样（红线）。
+            WeekOptions.weekRefOf(sunday)
+        }
+        val year = weekRef.year
+        val month = weekRef.month
+        val weekNum = weekRef.weekNum
+
+        // 时间范围不是完整一周（起始日不是周日）→ 给用户一句提示
+        val partialWeek = Calendar.getInstance().apply { time = sunday }
+            .get(Calendar.DAY_OF_WEEK) != Calendar.SUNDAY
+
+        // ── 解压密码（v2.2.0 beta3）────────────────────────────────────
+        // 默认 = **本周工作时间的周四**（起始日 + 4 天）。
+        //
+        // ⚠️ 与已发布的 v2.1.2 规则**逐字一致**：
+        //    起始日永远是周日，所以「第 4 天」必然就是这一周里的周四。
+        //
+        // ⚠️ **周次不再影响密码** —— 改周次只改文件名年月周与 Excel 标题月份。
+        //    密码只跟着「本周工作时间」走，这是 beta3 的核心，单元测试守着。
+        val autoPassword = DateUtils.fmtDate8(DateUtils.getThursday(sunday))
+        // ⚠️ 只有「真的跟默认值不一样」才算用户手动改过。
+        //    否则（比如用户只是打开看了一眼密码弹层，
+        //    控件把原值回调了回来），
+        //    密码会被锁死，改工作日期就不再影响它了。
+        //
+        //    规范化后的值会写回 state，界面显示与导出用的都是它 ——
+        //    不会出现「界面显示一个密码、文件里是另一个密码」。
+        val effectiveOverride = WeekOptions.effectivePasswordOverride(
+            s.passwordOverride, autoPassword, sunday, s.passwordMode,
+        )
+        val password = effectiveOverride ?: autoPassword
 
         // 自动标题：与旧版一致 —— 用户手动改过就不再覆盖
+        //
+        // ⚠️ v2.2.0：年月取自**周次**而不是时间范围起始日 ——
+        //    改了周次，Excel 标题的月份要跟着一起改。
         val autoTitle = "${year}年${month}月工作报告"
         val title = if (!titleManual || s.title == lastAutoTitle) autoTitle else s.title
         if (title != s.title) {
@@ -555,6 +793,11 @@ class HomeViewModel(
             weekLabel = "${year}年${month}月第${weekNum}周",
             password = password,
             fileName = "${name}-${year}年${month}月第${weekNum}周工作报告.zip",
+            weekRef = weekRef,
+            weekManual = s.weekManual,
+            partialWeek = partialWeek,
+            // 规范化后的手动密码（等于默认值就当没改过）
+            passwordOverride = effectiveOverride,
         )
     }
 

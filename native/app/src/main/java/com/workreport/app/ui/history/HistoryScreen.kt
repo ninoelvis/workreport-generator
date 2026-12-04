@@ -225,7 +225,8 @@ fun HistoryScreen(
                 color = MaterialTheme.colorScheme.onBackground,
             )
             Text(
-                "共 ${state.totalCount} 份 · 按文件名与内容搜索",
+                // ⚠️ v2.2.0 beta11：副标题只保留计数（搜索能力由下面的搜索框自己说明）。
+                "共 ${state.totalCount} 份",
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

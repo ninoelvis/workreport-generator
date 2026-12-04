@@ -7,6 +7,7 @@ import com.workreport.app.export.ExportResult
 import com.workreport.app.ServiceLocator
 import com.workreport.app.export.ReportExporter
 import com.workreport.app.domain.model.SensitiveWord
+import com.workreport.app.domain.model.WeekRef
 import com.workreport.app.util.LikeEscape
 import com.workreport.app.util.MaskAnchor
 import kotlinx.coroutines.Dispatchers
@@ -62,6 +63,16 @@ class ReportRepository(
         planWorks: String,
         sensitiveWords: List<SensitiveWord>,
         excludedAnchors: Set<MaskAnchor> = emptySet(),
+        /**
+         * 手动指定的周次（v2.2.0 起）；null = 按时间范围自动算（旧版行为）。
+         *
+         * ⚠️ 红线：只影响文件名里的年月周；
+         * 默认解压密码取的是「本周工作时间」的周四（beta3 起与周次无关），
+         * 其余产物规则一个字都不改。
+         */
+        weekOverride: WeekRef? = null,
+        /** 手动指定的解压密码（v2.2.0 起）；null = 取「本周工作时间」的周四日期 */
+        passwordOverride: String? = null,
     ): ExportResult = withContext(Dispatchers.IO) {
         val exporter = ReportExporter(context.applicationContext)
         val result = exporter.export(
@@ -75,6 +86,8 @@ class ReportRepository(
             excludedAnchors = excludedAnchors,
             // 用户选过存放目录就写那里，没选过就沿用系统「下载」目录
             storage = ServiceLocator.storageLocation,
+            weekOverride = weekOverride,
+            passwordOverride = passwordOverride,
         )
 
         dao.insert(

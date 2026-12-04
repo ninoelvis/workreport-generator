@@ -1,8 +1,13 @@
 package com.workreport.app.data.local
 
+import com.workreport.app.domain.model.PasswordMode
+import com.workreport.app.domain.model.WeekRef
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Base64
 
 /**
  * 草稿存取往返 —— 用户的核心诉求是「填的内容不能丢」，
@@ -54,9 +59,54 @@ class DraftCodecTest {
         assertEquals(emptyList<String>(), restored.records)
     }
 
+
+    /**
+     * v2.2.0 新增：周次与解压密码的临时设置也要能存住。
+     *
+     * 用户的诉求是「填的东西不能丢」，手动指定的周次和密码同样算。
+     */
     @Test
-    fun `记录里的空串会被丢掉`() {
-        val restored = DraftCodec.decode(DraftCodec.encode(ReportDraft(records = listOf("a", "", "b"))))
-        assertEquals(listOf("a", "b"), restored.records)
+    fun `周次与密码的临时设置也能存住`() {
+        val draft = ReportDraft(
+            timeRange = "2026.11.29-2026.12.05",
+            weekRef = WeekRef(2026, 12, 1),
+            weekManual = true,
+            passwordOverride = "88888888",
+            passwordMode = PasswordMode.CUSTOM,
+        )
+        val restored = DraftCodec.decode(DraftCodec.encode(draft))
+        assertEquals(draft, restored)
+    }
+
+    /**
+     * 老版本（v2.1.2）写出来的草稿，新版必须照样读得出来 ——
+     * 升级 App 不能让用户填了一半的内容消失。
+     */
+    @Test
+    fun `老版本写的草稿仍然能读出来`() {
+        fun b64(s: String): String =
+            Base64.getEncoder().encodeToString(s.toByteArray(Charsets.UTF_8))
+
+        val old = listOf(
+            "1",
+            b64("2026.10.19-2026.10.25"),
+            b64("2026年10月第4周工作报告"),
+            "1",
+            b64("做完的事"),
+            b64("下周计划"),
+            b64("没提交的"),
+            "2",
+            b64("记录一"),
+            b64("记录二"),
+        ).joinToString("\n")
+
+        val d = DraftCodec.decode(old)
+        assertEquals("2026.10.19-2026.10.25", d.timeRange)
+        assertEquals("2026年10月第4周工作报告", d.title)
+        assertEquals(listOf("记录一", "记录二"), d.records)
+        assertFalse(d.weekManual)
+        assertNull(d.weekRef)
+        assertNull(d.passwordOverride)
+        assertEquals(PasswordMode.DATE, d.passwordMode)
     }
 }

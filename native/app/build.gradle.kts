@@ -16,8 +16,19 @@ android {
         //       低于 Android 12 没有这个 API，做不出真玻璃，只能半透明降级。
         minSdk = 31
         targetSdk = 34
-        versionCode = 41
-        versionName = "2.1.2"
+        // ── 正式版 v2.2.0：versionCode = 42 ──
+        // 已发布的正式版 v2.1.2 是 41 → 42 才能**直接覆盖安装**，
+        // 装完之后旧数据（Room 历史报告、草稿、敏感词、模板、SAF 目录授权）全部原样保留。
+        // Beta 测试版是独立包名（com.workreport.app.beta），versionCode 在下面 androidComponents 里单设。
+        versionCode = 42
+        versionName = "2.2.0"
+
+        // Beta 开关：正式版为 false，beta 构建为 true。
+        //
+        // Beta 版用**独立包名**（com.workreport.app.beta），
+        // 所以数据、数据库、文件、SAF 授权、通知全部与正式版隔离，
+        // 两个 App 可以同时装在手机上，互不覆盖、互不影响。
+        buildConfigField("boolean", "WR_BETA", "false")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -53,6 +64,40 @@ android {
             isShrinkResources = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("release")
+        }
+
+        // ── Beta 测试版 ──
+        //
+        // ⚠️ 目的：装到手机上试新功能时，**完全不影响已装的正式版**。
+        //
+        //  - applicationIdSuffix = ".beta" → 包名 com.workreport.app.beta
+        //    Android 按包名隔离一切：数据目录、Room 库、SharedPreferences、
+        //    通知、定时任务、SAF 授权，全部独立；两个图标并存，可同时使用。
+        //  - 用**同一张证书**签名 → 以后出 beta2 能直接覆盖升级 beta1。
+        //  - versionNameSuffix → 桌面与「关于」页能一眼认出是测试版。
+        create("beta") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            applicationIdSuffix = ".beta"
+            versionNameSuffix = "-beta14"
+            // ⚠️ versionCode 只能在 defaultConfig / productFlavor 里直接设，
+            //    buildType 里写会报 Unresolved reference —— beta 的 versionCode 在下面的
+            //    androidComponents 里单独覆盖（beta14 = 55，新 beta 从 56 起）。
+            buildConfigField("boolean", "WR_BETA", "true")
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
+    // ── Beta 测试版的 versionCode 单独设 ──
+    //
+    // 包名不同（com.workreport.app.beta）→ 两边的数据、数据库、SAF 授权完全隔离，
+    // 但**必须用同一张证书签名**，才能覆盖升级上一版 beta（草稿不丢）。
+    // beta14 = 55 → 下一个 beta 用 56（必须比之前所有 beta 都大）。
+    androidComponents {
+        onVariants(selector().withBuildType("beta")) { variant ->
+            variant.outputs.forEach { output ->
+                output.versionCode.set(56)
+            }
         }
     }
 

@@ -58,8 +58,16 @@ import com.workreport.app.export.EncryptedZipReader
 import com.workreport.app.export.EncryptedZipWriter
 import com.workreport.app.export.ReportNaming
 import com.workreport.app.export.XlsxWriter
+import com.workreport.app.domain.model.PasswordMode
+import com.workreport.app.domain.model.WeekRef
+import com.workreport.app.ui.common.DevFlags
 import com.workreport.app.ui.common.Motion
+import com.workreport.app.ui.home.PasswordSheet
+import com.workreport.app.ui.home.WeekCalendarSheet
+import com.workreport.app.ui.home.WeekPickerSheet
 import com.workreport.app.ui.profile.ProfileSubPage
+import com.workreport.app.util.WeekOptions
+import com.workreport.app.util.WeekRange
 import com.workreport.app.ui.reminder.ReminderReceiver
 import com.workreport.app.ui.reminder.ReminderScheduler
 import com.workreport.app.util.AppLog
@@ -67,7 +75,9 @@ import com.workreport.app.util.DateUtils
 import com.workreport.app.util.SensitiveWordEngine
 import com.workreport.app.util.ShareHelper
 import java.io.File
+import java.time.LocalDate
 import java.util.Calendar
+import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -132,6 +142,15 @@ fun DebugPage(onBack: () -> Unit) {
     var searchProbeText by remember { mutableStateOf("") }
     var iconProbeText by remember { mutableStateOf("") }
     var weekProbeText by remember { mutableStateOf("") }
+
+    // ── v2.2.0 beta11：新界面预览 + 周次/密码换算自检 + 调试开关 ──
+    var showCalSheet by remember { mutableStateOf(false) }
+    var showWeekSheet by remember { mutableStateOf(false) }
+    var showPwdSheet by remember { mutableStateOf(false) }
+    var weekCheckInput by remember {
+        mutableStateOf(WeekRange.rangeText(WeekRange.sundayOf(Date())))
+    }
+    var weekCheckText by remember { mutableStateOf("") }
 
     val settings = ServiceLocator.settings
     val reminderEnabled by settings.reminderEnabled.collectAsStateWithLifecycle()
@@ -606,7 +625,7 @@ fun DebugPage(onBack: () -> Unit) {
                                     },
                                 ),
                             ) {
-                                Text(label, fontSize = 12.sp, maxLines = 1)
+                                Text(label, fontSize = 12.sp, maxLines = 2)
                             }
                         }
                     }
@@ -658,7 +677,7 @@ fun DebugPage(onBack: () -> Unit) {
                                     },
                                 ),
                             ) {
-                                Text(label, fontSize = 12.sp, maxLines = 1)
+                                Text(label, fontSize = 12.sp, maxLines = 2)
                             }
                         }
                     }
@@ -689,6 +708,87 @@ fun DebugPage(onBack: () -> Unit) {
                 }
             }
 
+            // ---------------- v2.2.0 beta11：新界面预览 ----------------
+            item {
+                DebugCard("v2.2.0 新界面预览（不用回首页，直接在这儿试）") {
+                    Text(
+                        "把首页新加的三个弹层直接搬到这一页来试 —— 改样式、调交互时" +
+                            "不用来回切页面，也不用先填一整张周报。用的就是首页那三个组件本身。",
+                        style = DebugTextStyle,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    DebugButton("打开「本周工作时间」日历") { showCalSheet = true }
+                    Spacer(Modifier.height(6.dp))
+                    DebugButton("打开「周次」选择弹层") { showWeekSheet = true }
+                    Spacer(Modifier.height(6.dp))
+                    DebugButton("打开「解压密码」滚轮弹层") { showPwdSheet = true }
+                }
+            }
+
+            // ---------------- v2.2.0 beta11：周次与密码换算自检 ----------------
+            item {
+                DebugCard("周次与密码换算自检（v2.2.0：两者已彻底解耦）") {
+                    Text(
+                        "输入一个时间范围，把「自动 / 手动改周次 / 手动改密码」三种情况下的" +
+                            "文件名与解压密码全列出来 —— 用来证明「周次不影响密码」。",
+                        style = DebugTextStyle,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = weekCheckInput,
+                        onValueChange = { weekCheckInput = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("工作时间（yyyy.MM.dd-yyyy.MM.dd）", fontSize = 12.sp) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(8.dp),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 16.sp),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    DebugButton("跑一次周次 / 密码换算自检") {
+                        weekCheckText = runWeekCheck(weekCheckInput)
+                    }
+                    if (weekCheckText.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(weekCheckText, style = DebugMonoStyle)
+                    }
+                }
+            }
+
+            // ---------------- v2.2.0 beta11：调试开关 ----------------
+            item {
+                DebugCard("调试开关（默认全关）") {
+                    Text(
+                        "这两个开关只在本次运行中生效（不写进设置，重启 App 即恢复默认），" +
+                            "用来造那些平时很难碰到的异常情况，检查界面的位置、文案与排版。",
+                        style = DebugTextStyle,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "强制显示「工作时间不是完整一周」告警",
+                            style = DebugLabelStyle,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(
+                            checked = DevFlags.forcePartialWeekWarning,
+                            onCheckedChange = { DevFlags.forcePartialWeekWarning = it },
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "解压密码弹层强制用「日期密码」滚轮",
+                            style = DebugLabelStyle,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(
+                            checked = DevFlags.passwordDateMode,
+                            onCheckedChange = { DevFlags.passwordDateMode = it },
+                        )
+                    }
+                }
+            }
+
             // ---------------- 自检 ----------------
             item {
                 DebugCard("自检信息") {
@@ -712,6 +812,11 @@ fun DebugPage(onBack: () -> Unit) {
                     DebugButton("清空错误缓冲") {
                         AppLog.clear()
                         toast = "已清空"
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    DebugButton("导出日志（生成分享文件，直接发给我排查）") {
+                        val ok = exportDebugLog(context)
+                        toast = if (ok) "日志已导出，选个方式发出去就行" else "导出失败"
                     }
                     if (logcatText.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
@@ -740,6 +845,38 @@ fun DebugPage(onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+
+        // ── v2.2.0 beta11：三个新弹层的独立预览（与首页用的是同一套组件）──
+        if (showCalSheet) {
+            WeekCalendarSheet(
+                selectedSunday = LocalDate.now(),
+                onPick = { showCalSheet = false },
+                onDismiss = { showCalSheet = false },
+            )
+        }
+        if (showWeekSheet) {
+            WeekPickerSheet(
+                current = null,
+                manual = false,
+                onPick = { showWeekSheet = false },
+                onReset = { showWeekSheet = false },
+                onDismiss = { showWeekSheet = false },
+            )
+        }
+        if (showPwdSheet) {
+            val sunday = WeekRange.sundayOf(Date())
+            val defaultPassword = DateUtils.fmtDate8(WeekRange.thursdayOf(sunday))
+            PasswordSheet(
+                defaultPassword = defaultPassword,
+                currentPassword = defaultPassword,
+                currentOverride = null,
+                mode = PasswordMode.DATE,
+                onDatePick = { showPwdSheet = false },
+                onCustomPick = { showPwdSheet = false },
+                onReset = { showPwdSheet = false },
+                onDismiss = { showPwdSheet = false },
+            )
         }
     }
 }
@@ -971,6 +1108,62 @@ private fun backupPassword(): String = DateUtils.fmtDate8(
 )
 
 /**
+ * 周次 / 密码换算自检（v2.2.0）。
+ *
+ * 目的：把三件事一次说清楚
+ *  1. 手动改周次 → 只改文件名里的年月周，**解压密码不变**；
+ *  2. 手动改密码 → 只改解压密码，**文件名不变**；
+ *  3. 默认密码 = 时间范围起始日 + 4 天（那一周的周四），与 v2.1.2 规则逐字一致。
+ *
+ * ⚠️ 走的是**真实的** [ReportNaming.plan]，不是另写一套算法 ——
+ *    否则测的就不是导出用的那套，等于白测。
+ */
+private fun runWeekCheck(rangeText: String): String = runCatching {
+    val text = rangeText.trim()
+    val parsed = DateUtils.parseDateRange(text)
+        ?: return@runCatching "范围格式不对：`$text`\n应形如 2026.12.06-2026.12.12"
+    val start = parsed.first
+    val end = parsed.second
+    val autoRef = WeekOptions.weekRefOf(start)
+    val defaultPassword = DateUtils.fmtDate8(WeekRange.thursdayOf(start))
+    val name = "姓名"
+
+    val autoPlan = ReportNaming.plan(name, text)
+    // 手动周次：故意挑一个**不等于**自动周次的（同一月的第 1 周），才看得出差别
+    val manualWeekRef = WeekRef(autoRef.year, autoRef.month, 1)
+    val weekPlan = ReportNaming.plan(name, text, weekOverride = manualWeekRef)
+    val pwdPlan = ReportNaming.plan(name, text, passwordOverride = "abc123")
+
+    buildString {
+        append("【输入范围】").append(text).append('\n')
+        append("  起始日（周日）：").append(DateUtils.fmtDate(start)).append('\n')
+        append("  结束日（周六）：").append(DateUtils.fmtDate(end)).append('\n')
+        append("  默认密码（起始日 + 4 天 = 周四）：").append(defaultPassword).append('\n')
+        append("  自动周次：").append(autoRef.label).append('\n')
+        append('\n')
+        append("【不指定周次、不指定密码】\n")
+        append("  文件名：").append(autoPlan.zipFileName).append('\n')
+        append("  密码：").append(autoPlan.password).append('\n')
+        append('\n')
+        append("【手动指定周次为 ").append(manualWeekRef.label).append("】\n")
+        append("  文件名：").append(weekPlan.zipFileName).append('\n')
+        append("  密码：").append(weekPlan.password).append(
+            if (weekPlan.password == autoPlan.password) {
+                "　← 与上面完全相同（周次不影响密码）"
+            } else {
+                "　← ⚠️ 不一致！"
+            },
+        ).append('\n')
+        append('\n')
+        append("【手动指定密码为 abc123】\n")
+        append("  文件名：").append(pwdPlan.zipFileName).append('\n')
+        append("  密码：").append(pwdPlan.password).append('\n')
+        append('\n')
+        append("【结论】周次 = 文件名里的年月周；密码 = 那一周的周四。两者互不影响。")
+    }
+}.getOrElse { e -> "周次 / 密码换算自检失败：${e.message}" }
+
+/**
  * 立刻排一次 2 秒后的提醒闹钟，走的是和正式提醒**完全一样**的链路。
  *
  * 带了 [ReminderScheduler.EXTRA_FORCE_TEST] 标记，所以不受「开关关着 / 今天不是选中星期」的限制 ——
@@ -1024,6 +1217,46 @@ private fun readOwnLogcat(): String = runCatching {
 }.getOrElse { e ->
     AppLog.error("Debug", "读取 logcat 失败", e)
     "读取 logcat 失败：${e.message}"
+}
+
+/**
+ * 把「应用内错误缓冲 + 本 App 的 logcat」导成一个文本文件，并拉起系统分享。
+ *
+ * 排查问题最费劲的就是让用户截图发日志 —— 这一下就省了。
+ */
+private fun exportDebugLog(context: Context): Boolean {
+    return runCatching {
+        val dir = File(context.cacheDir, "reports").apply { mkdirs() }
+        val file = File(dir, "工作报告生成器-调试日志.txt")
+        val text = buildString {
+            append("工作报告生成器 · 调试日志\n")
+            append("导出时间：").append(formatTime(System.currentTimeMillis())).append('\n')
+            append("版本：").append(BuildConfig.VERSION_NAME)
+                .append("（versionCode ").append(BuildConfig.VERSION_CODE).append("）\n")
+            append("\n【应用内错误缓冲】\n")
+            val errs = AppLog.recent(200)
+            if (errs.isEmpty()) {
+                append("（没有错误）\n")
+            } else {
+                errs.forEach {
+                    append(it.time).append(" [").append(it.level).append("] ")
+                        .append(it.tag).append("：").append(it.message).append('\n')
+                }
+            }
+            append("\n【本 App 的 logcat（最后 200 行）】\n")
+            append(readOwnLogcat().ifBlank { "（没有读到内容）" })
+        }
+        file.writeText(text)
+        ShareHelper.shareFile(
+            context = context,
+            file = file,
+            mimeType = "text/plain",
+            title = "导出调试日志",
+        )
+    }.getOrElse { e ->
+        AppLog.error("Debug", "导出日志失败", e)
+        false
+    }
 }
 
 // ==================== 历史报告体检（v2.1.1 重做展示） ====================
@@ -1173,7 +1406,8 @@ private fun DebugButton(text: String, onClick: () -> Unit) {
         Text(
             text,
             fontSize = 12.5.sp,
-            maxLines = 1,
+            // ⚠️ v2.2.0 beta12：允许两行 —— 系统字体放大时按钮文字不再被截掉半句
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }

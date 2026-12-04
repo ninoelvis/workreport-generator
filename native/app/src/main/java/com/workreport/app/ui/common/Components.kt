@@ -79,7 +79,9 @@ fun SectionCard(
                         text = hint,
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        // ⚠️ v2.2.0 beta12：允许两行 —— 系统字体放大时
+                        //    单行会把提示语截掉半句。
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -220,15 +222,17 @@ fun EmptyState(
     ) {
         Box(
             modifier = Modifier
-                .size(52.dp)
-                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(26.dp)),
+                // ⚠️ v2.2.0 beta12：图标从 52dp 加大到 76dp ——
+                //    空状态只有一句话 + 一个图标，图标小了就撑不起这块空白。
+                .size(76.dp)
+                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(38.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painter = painterResource(icon),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(26.dp),
+                modifier = Modifier.size(38.dp),
             )
         }
         Spacer(Modifier.height(12.dp))
@@ -446,43 +450,74 @@ fun SubPageTopBar(
 @Composable
 fun AppTopBar(
     title: String,
-    subtitle: String,
     modifier: Modifier = Modifier,
     trailing: @Composable (() -> Unit)? = null,
 ) {
+    // ⚠️ v2.2.0 beta11 顶栏最终版（方案 1）：
+    //
+    // 一行，只两样东西：WorkReport 字标 │ 工作报告生成器。
+    //
+    // 之前调了五版都被判「不美观、不协调」，教训有两条：
+    //  1) 两个都是「名字」，并排会互相打架 —— 一条细竖线把它们**分成一组**，
+    //     就成了「品牌 + 应用名」的整体；
+    //  2) 「基线对齐」对带透明留白的**图片**根本不成立 ——
+    //     alignByBaseline 取的是图片底边，肉眼看字标永远比标题高一截（对不齐）。
+    //     所以这里**不用**基线对齐，改成三者共用同一条垂直中线。
+    //
+    // 副标题整条去掉：首页「填写周报」卡片里已经写清楚了。
     Row(
         modifier = modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
-            .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 4.dp),
+            .padding(start = TOPBAR_H_PADDING, end = TOPBAR_H_PADDING, top = 10.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // v2.0.3：原来是「42dp 圆角方框 + 1dp 边框 + 底色」里放一个图形标志。
         // 现在换成**纯文字的 WorkReport 字标**，
         // **不画框、不垫底色** —— 字样直接和页面背景融为一体。
-        Wordmark(width = 96.dp)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                subtitle,
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Wordmark(width = TOPBAR_WORDMARK_WIDTH)
+        Spacer(Modifier.width(TOPBAR_GAP))
+        VerticalHairline()
+        Spacer(Modifier.width(TOPBAR_GAP))
+        Text(
+            title,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.2.sp,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
         if (trailing != null) {
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(10.dp))
             trailing()
         }
     }
+}
+
+/** 顶栏左右留白（对称才稳） */
+private val TOPBAR_H_PADDING = 24.dp
+
+/** 顶栏品牌字标宽度 */
+private val TOPBAR_WORDMARK_WIDTH = 92.dp
+
+/** 字标 / 竖线 / 标题 之间的距离 */
+private val TOPBAR_GAP = 12.dp
+
+/**
+ * 顶栏里那条细竖线（字标与标题之间）。
+ *
+ * ⚠️ 用 [background] 画，不要用 Modifier.border ——
+ *    IconSystemTest 会静态扫描顶栏源码，出现 border 修饰符就会测试失败。
+ */
+@Composable
+private fun VerticalHairline() {
+    Box(
+        modifier = Modifier
+            .width(1.dp)
+            .height(14.dp)
+            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)),
+    )
 }

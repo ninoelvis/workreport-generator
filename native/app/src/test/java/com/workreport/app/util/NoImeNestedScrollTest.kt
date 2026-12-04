@@ -90,11 +90,25 @@ class NoImeNestedScrollTest {
         )
     }
 
+    /**
+     * 底部弹层是**独立窗口**（Compose Dialog），不在 AppRoot 的内容区里，
+     * AppRoot 那套统一避让管不到它 ——
+     * 弹层里只要有输入框，不自己避开键盘，输入框就会被键盘挡住。
+     *
+     * 所以这里给「弹层文件」开一个**明确的白名单**，
+     * 页面级的 imePadding 禁令原样保留。
+     *
+     * ⚠️ 白名单只能是这几个文件，不许随便加 ——
+     *    页面里加 imePadding 依然会导致键盘上方多出一条空白带。
+     */
+    private val imePaddingAllowed = setOf("ReportInfoSection.kt")
+
     @Test
     fun `页面里不能再各自加 imePadding`() {
         val hits = mutableListOf<String>()
         for (f in kotlinSources()) {
             if (f.name == "AppRoot.kt") continue
+            if (f.name in imePaddingAllowed) continue
             val code = stripComments(f.readText())
             if (code.contains("imePadding(")) {
                 hits += f.name
@@ -104,5 +118,14 @@ class NoImeNestedScrollTest {
             "页面里不要再各自加 imePadding()（会和 AppRoot 的统一避让重复计算）：\n" + hits.joinToString("\n"),
             hits.isEmpty(),
         )
+    }
+
+    @Test
+    fun `imePadding 白名单里的文件必须真的存在`() {
+        // 白名单里写了不存在的文件 = 这个测试已经失效了，必须发现
+        val names = kotlinSources().map { it.name }.toSet()
+        for (allowed in imePaddingAllowed) {
+            assertTrue("imePadding 白名单里的文件不存在：$allowed", allowed in names)
+        }
     }
 }

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -57,15 +58,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.workreport.app.R
+import com.workreport.app.domain.model.PasswordMode
 import com.workreport.app.ServiceLocator
 import com.workreport.app.ui.CAPSULE_SPACE
 import com.workreport.app.ui.common.FieldLabel
@@ -73,17 +75,21 @@ import com.workreport.app.ui.common.FullscreenPreview
 import com.workreport.app.ui.common.InfoStatRow
 import com.workreport.app.ui.common.LabeledField
 import com.workreport.app.util.DateUtils
+import com.workreport.app.util.WeekRange
 import com.workreport.app.ui.common.AppTopBar
 import com.workreport.app.ui.common.CarryOverBanner
+import com.workreport.app.ui.common.DevFlags
 import com.workreport.app.ui.common.MaskPanel
 import com.workreport.app.ui.common.PreviewTable
 import com.workreport.app.ui.common.SectionCard
 import com.workreport.app.ui.common.ShortcutChips
 import com.workreport.app.util.MailApp
 import com.workreport.app.util.MailHelper
+import com.workreport.app.util.RelativeTime
 import com.workreport.app.util.ShareHelper
 import android.widget.Toast
 import androidx.compose.foundation.layout.PaddingValues
+import java.time.LocalDate
 
 @Composable
 fun HomeScreen(
@@ -104,6 +110,8 @@ fun HomeScreen(
     val context = LocalContext.current
     val settings = ServiceLocator.settings
     val preferredMailPackage by settings.preferredMailPackage.collectAsStateWithLifecycle()
+    // v2.2.0 beta12：草稿最后一次保存的时刻（0 = 还没存过）
+    val draftSavedAt by settings.draftSavedAt.collectAsStateWithLifecycle()
 
     /** 生成成功后待发送的邮件（等待用户首次选择邮箱应用） */
     var pendingMail by remember { mutableStateOf<GenerateOutcome.Success?>(null) }
@@ -111,8 +119,13 @@ fun HomeScreen(
 
     /** 第一步：确认是否生成 */
     var confirmGenerate by remember { mutableStateOf(false) }
-    /** 第二步：确认是否拉起邮箱 App 发送 */
-    var mailChoiceFor by remember { mutableStateOf<GenerateOutcome.Success?>(null) }
+    /**
+     * 生成成功面板（v2.2.0 beta12）。
+     *
+     * 取代原来的「Toast + 要不要发邮件的提问」两步：
+     * 一次把「文件去哪了 / 解压密码是多少 / 接下来还能干什么」说清楚。
+     */
+    var successResult by remember { mutableStateOf<GenerateOutcome.Success?>(null) }
     /** 第二步弹窗里的「以后都这样做」勾选框 */
     var rememberChoice by remember { mutableStateOf(false) }
     /** 清空「本周已完成工作梳理」的二次确认 */
@@ -121,6 +134,12 @@ fun HomeScreen(
     var confirmClearPlan by remember { mutableStateOf(false) }
     /** 预览区是否全屏放大 */
     var showFullscreenPreview by remember { mutableStateOf(false) }
+    /** 周次选择弹层（v2.2.0） */
+    var showWeekSheet by remember { mutableStateOf(false) }
+    /** 本周工作时间的日历弹层（v2.2.0 beta3） */
+    var showCalendarSheet by remember { mutableStateOf(false) }
+    /** 解压密码弹层（v2.2.0） */
+    var showPasswordSheet by remember { mutableStateOf(false) }
     val autoSendMail by settings.autoSendMail.collectAsStateWithLifecycle()
 
     LaunchedEffect(state.message) {
@@ -149,10 +168,6 @@ fun HomeScreen(
         item {
             AppTopBar(
                 title = "工作报告生成器",
-                // ⚠️ v2.1.2：原来这句是「自动生成加密周报 ZIP · 一键复制文件名 · 自动发送邮件」，
-                //    在窄屏上「自动发送邮件」会被挤到第二行，看着很别扭。
-                //    现在缩短到一行放得下；AppTopBar 的副标题是 maxLines = 2 兜底。
-                subtitle = "自动生成加密周报 ZIP 并发送邮件",
             )
         }
 
@@ -168,26 +183,50 @@ fun HomeScreen(
         }
 
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                InfoStatRow(
-                    items = listOf(
-                        "周次" to state.weekLabel.ifEmpty { "-" },
-                        "解压密码" to state.password.ifEmpty { "-" },
-                    ),
-                )
-                // 文件名比较长，单独占一行，允许折行显示，避免被截断
-                InfoStatRow(
-                    items = listOf("文件名" to state.fileName.ifEmpty { "-" }),
-                    valueMaxLines = 2,
-                )
-            }
+            // v2.2.0：周次与解压密码可手动调整（点右侧进弹层）
+            ReportInfoCard(
+                weekLabel = state.weekLabel.ifEmpty { "-" },
+                // v2.2.0 beta12：跨月（或周次月份与日期对不上）时补一行说明
+                weekNote = remember(state.timeRange, state.weekLabel, state.weekRef) {
+                    weekRangeNote(state.timeRange, state.weekLabel, state.weekRef)
+                },
+                password = state.password.ifEmpty { "-" },
+                // state.passwordOverride 在 ViewModel 里已经规范化过：
+                // 「等于默认值」的一律当没改过，所以这里直接看非空即可。
+                passwordEdited = state.passwordOverride != null,
+                fileName = state.fileName.ifEmpty { "-" },
+                // ⚠️ 开发者开关：强制显示「工作时间不完整」告警（用来检查告警位置与文案）。
+                partialWeek = state.partialWeek || DevFlags.forcePartialWeekWarning,
+                onWeekClick = { showWeekSheet = true },
+                onPasswordClick = { showPasswordSheet = true },
+            )
         }
 
         item {
             SectionCard(title = "填写周报", icon = R.drawable.ic_edit, hint = "填写本周工作内容") {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    // v2.2.0 beta12：草稿状态做成**可见**的 ——
+                    // 小绿点 + 「上次编辑于 x 分钟前」，用户知道内容确实存下来了。
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color(0xFF00B42A)),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (draftSavedAt > 0L) {
+                                "草稿已自动保存 · 上次编辑于 " + RelativeTime.text(draftSavedAt)
+                            } else {
+                                "草稿已自动保存"
+                            },
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     Text(
-                        "填的内容会自动暂存在本机，中途退出也不会丢；生成压缩包后自动清除。",
+                        "退出应用后可继续编辑；生成压缩包后自动清除。",
                         fontSize = 11.5.sp,
                         lineHeight = 17.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -199,20 +238,24 @@ fun HomeScreen(
                         onValueChange = viewModel::onUserNameChange,
                         placeholder = "首次填写后自动保存，可随时修改",
                     )
-                    LabeledField(
+                    // v2.2.0 beta3：「本周工作时间」改成**日历**。
+                    //
+                    // 范围永远是一整周（周日 ~ 周六），点任意一天就选中那一周，
+                    // 不再手打日期 —— 手打很容易打成「起始日不是周日」的半截周。
+                    //
+                    // 显示的就是写进 Excel A3 的那一串，格式一个字都不差。
+                    RangeField(
                         label = "本周工作时间",
                         labelIcon = R.drawable.ic_calendar,
                         value = state.timeRange,
-                        onValueChange = viewModel::onTimeRangeChange,
-                        placeholder = "yyyy.MM.dd-yyyy.MM.dd",
+                        onClick = { showCalendarSheet = true },
                     )
-                    // 快捷选择（v2.0.0 起）：补做上周的周报时不用手打日期
+                    // 快捷选择：上一周 / 本周 / 下一周
                     //
-                    // ⚠️ 这里必须走 DateUtils 的现成函数，
-                    // 不能自己拼字符串 —— 时间范围会写进 Excel 的 B2 格（红线），
-                    // 格式必须与用户手填时的默认格式逐字一致。
-                    TimeRangeShortcuts(
-                        onPick = { viewModel.onTimeRangeChange(it) },
+                    // ⚠️ 只挪**工作日期**（±7 天），周次标签不动 ——
+                    //    周次是用户给这周起的名字，不该被快捷键偷偷改掉。
+                    WeekNavRow(
+                        onShift = { viewModel.shiftWeek(it) },
                     )
                     LabeledField(
                         label = "报告标题",
@@ -464,6 +507,47 @@ fun HomeScreen(
         )
     }
 
+    // v2.2.0：周次选择弹层
+    if (showWeekSheet) {
+        WeekPickerSheet(
+            current = state.weekRef,
+            manual = state.weekManual,
+            onPick = { ref ->
+                viewModel.onWeekPick(ref)
+                showWeekSheet = false
+            },
+            onReset = {
+                viewModel.onWeekManualReset()
+                showWeekSheet = false
+            },
+            onDismiss = { showWeekSheet = false },
+        )
+    }
+
+    // v2.2.0：解压密码弹层（日期模式用滚轮选）
+    if (showPasswordSheet) {
+        PasswordSheet(
+            defaultPassword = defaultPasswordOf(state.timeRange),
+            currentPassword = state.password,
+            currentOverride = state.passwordOverride,
+            // ⚠️ 开发者开关：强制用「日期密码」（滚轮）模式，用来反复验证滚轮。
+            mode = if (DevFlags.passwordDateMode) PasswordMode.DATE else state.passwordMode,
+            onDatePick = { viewModel.onPasswordDatePick(it) },
+            onCustomPick = { viewModel.onPasswordCustomPick(it) },
+            onReset = { viewModel.onPasswordReset() },
+            onDismiss = { showPasswordSheet = false },
+        )
+    }
+
+    // v2.2.0 beta3：本周工作时间的日历（点一天 = 选中那一整周）
+    if (showCalendarSheet) {
+        WeekCalendarSheet(
+            selectedSunday = state.timeRange.toRangeSunday(),
+            onPick = { sunday -> viewModel.onWeekRangePick(WeekRange.toDate(sunday)) },
+            onDismiss = { showCalendarSheet = false },
+        )
+    }
+
     // 第一步：确认是否生成
     if (showFullscreenPreview) {
         FullscreenPreview(
@@ -503,8 +587,10 @@ fun HomeScreen(
                             is GenerateOutcome.Success -> {
                                 // 旧版行为：生成成功时文件名自动进剪贴板
                                 MailHelper.copyToClipboard(context, outcome.fileName)
+                                // v2.2.0 beta12：弹成功面板（取代原来的 Toast + 提问两步）
+                                successResult = outcome
                                 if (autoSendMail) {
-                                    // 记住了「每次都直接发」→ 不再询问
+                                    // 记住了「每次都直接发」→ 直接发，不再多问一句
                                     if (preferredMailPackage.isNotEmpty()) {
                                         sendGeneratedMail(
                                             context, outcome, preferredMailPackage,
@@ -513,14 +599,6 @@ fun HomeScreen(
                                         pendingMail = outcome
                                         showMailPicker = true
                                     }
-                                    Toast.makeText(
-                                        context,
-                                        "已生成并保存到「下载」目录，文件名已复制",
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                } else {
-                                    // 第二步：问用户要不要直接拉起邮箱
-                                    mailChoiceFor = outcome
                                 }
                             }
                             is GenerateOutcome.Failure -> errorDialog = outcome.message
@@ -534,80 +612,51 @@ fun HomeScreen(
         )
     }
 
-    // 第二步：确认是否拉起邮箱 App 发送
-    mailChoiceFor?.let { result ->
-        AlertDialog(
-            onDismissRequest = { mailChoiceFor = null },
-            title = { Text("已生成，是否直接拉起邮箱 App 发送？") },
-            text = {
-                Column {
-                    Text(
-                        "已保存到系统「下载」目录，并存入「历史报告」。",
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "文件名：${result.fileName}",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        "解压密码：${result.password}",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "可以现在就把压缩包作为附件带入邮箱 App —— 主题和附件会自动带好，" +
-                            "收件人在邮箱里填一下就行；也可以只把文件保存到本地，自己再发。",
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = rememberChoice,
-                            onCheckedChange = { rememberChoice = it },
-                        )
-                        Text(
-                            "记住我的选择，以后每次生成后都直接拉起邮箱 App 发送",
-                            fontSize = 12.5.sp,
-                            lineHeight = 18.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+    // 生成成功面板（v2.2.0 beta12）
+    successResult?.let { result ->
+        GenerateSuccessDialog(
+            result = result,
+            autoSendMail = autoSendMail,
+            firstMailUse = preferredMailPackage.isEmpty(),
+            rememberChoice = rememberChoice,
+            onRememberChoiceChange = { rememberChoice = it },
+            onRegenerate = {
+                successResult = null
+                // 内容没变，重新走一遍「确认生成」
+                confirmGenerate = true
+            },
+            onOpenDownloads = {
+                val ok = openDownloadsFolder(context)
+                if (!ok) {
+                    Toast.makeText(
+                        context,
+                        "这个手机没有响应「打开下载目录」，文件已经在「下载」目录里了",
+                        Toast.LENGTH_SHORT,
+                    ).show()
                 }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    mailChoiceFor = null
-                    if (rememberChoice) settings.setAutoSendMail(true)
-                    if (preferredMailPackage.isNotEmpty()) {
-                        sendGeneratedMail(context, result, preferredMailPackage)
-                    } else {
-                        // 还没选过邮箱 App → 先选 App，选完立刻发送
-                        pendingMail = result
-                        showMailPicker = true
-                    }
-                }) { Text("是，拉起邮箱") }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = {
-                        mailChoiceFor = null
-                        if (rememberChoice) settings.setAutoSendMail(false)
-                    }) { Text("否，只保存到本地") }
-                    Spacer(Modifier.width(4.dp))
-                    TextButton(onClick = {
-                        mailChoiceFor = null
-                        // 系统分享面板：手机自带，能选微信/企业微信/邮件/文件管理器等
-                        val ok = ShareHelper.shareFile(context, result.file)
-                        if (!ok) {
-                            Toast.makeText(context, "未能拉起系统分享", Toast.LENGTH_SHORT).show()
-                        }
-                    }) { Text("分享") }
+            onSendMail = {
+                successResult = null
+                if (rememberChoice) settings.setAutoSendMail(true)
+                if (preferredMailPackage.isNotEmpty()) {
+                    sendGeneratedMail(context, result, preferredMailPackage)
+                } else {
+                    // 还没选过邮箱 App → 先选 App，选完立刻发送
+                    pendingMail = result
+                    showMailPicker = true
                 }
+            },
+            onShare = {
+                successResult = null
+                // 系统分享面板：手机自带，能选微信 / 企业微信 / 邮件 / 文件管理器等
+                val ok = ShareHelper.shareFile(context, result.file)
+                if (!ok) {
+                    Toast.makeText(context, "未能拉起系统分享", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDone = {
+                successResult = null
+                if (rememberChoice) settings.setAutoSendMail(false)
             },
         )
     }
@@ -799,14 +848,15 @@ private fun MailPickerDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("选择发送邮件的应用") },
+        title = { Text("用哪个邮箱 App 发送？") },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 380.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    "之后每次生成都会用这个应用发送，可在「我的」页随时更换。",
+                    "选好后会带着压缩包打开这个 App，主题和文件名都带好了，" +
+                        "收件人在邮箱里填一下就行。这个选择会记住，以后不用再选。",
                     fontSize = 12.sp,
                     lineHeight = 18.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -844,39 +894,309 @@ private fun MailPickerDialog(
     )
 }
 
+// ---------------- v2.2.0：周次与密码的辅助计算 ----------------
+
 /**
- * 「本周工作时间」的快捷选择（v2.0.0 起）。
+ * 生效的默认密码 —— **本周工作时间的周四**。
  *
- * 补做上周（或再上周）的周报时不用手打日期，点一下就行。
+ * ⚠️ 与已发布的 v2.1.2 规则逐字一致（起始日 + 4 天）。
+ *    跟周次无关 —— 改周次不会改密码。
+ */
+private fun defaultPasswordOf(timeRange: String): String {
+    val parsed = DateUtils.parseDateRange(timeRange) ?: return ""
+    return DateUtils.fmtDate8(DateUtils.getThursday(parsed.first))
+}
+
+/** 时间范围文本 → 那一周的周日（给日历用） */
+private fun String.toRangeSunday(): LocalDate? {
+    val parsed = DateUtils.parseDateRange(this) ?: return null
+    return WeekRange.toLocalDate(parsed.first)
+}
+
+/**
+ * 「本周工作时间」那一行（v2.2.0 beta3）。
  *
- * ⚠️ 取值一律走 [DateUtils] 的现成函数，
- * **绝不在这里自己拼日期字符串** ——
- * 时间范围最终会写进 Excel 的 B2 格（公司红线），
- * 格式必须与用户手填时的默认格式**逐字一致**。
+ * 现在是**只读**的：范围永远是一整周（周日 ~ 周六），用日历点出来，
+ * 不再手打日期 —— 手打很容易打成「起始日不是周日」的半截周。
+ *
+ * 显示的就是写进 Excel A3 的那一串，格式一个字都不差。
  */
 @Composable
-private fun TimeRangeShortcuts(onPick: (String) -> Unit) {
-    val options = remember {
-        listOf(
-            "本周" to DateUtils.currentWeekRangeText(),
-            "上周" to DateUtils.previousWeekRangeText(),
-        )
-    }
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.padding(start = 2.dp, top = 6.dp),
-    ) {
-        options.forEach { (label, value) ->
-            OutlinedButton(
-                onClick = { onPick(value) },
-                shape = RoundedCornerShape(8.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    horizontal = 12.dp, vertical = 0.dp,
-                ),
-                modifier = Modifier.height(30.dp),
-            ) {
-                Text(label, fontSize = 12.sp)
-            }
+private fun RangeField(
+    label: String,
+    labelIcon: Int,
+    value: String,
+    onClick: () -> Unit,
+) {
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                painter = painterResource(labelIcon),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = label,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                .clickable { onClick() }
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = value.ifEmpty { "—" },
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                painter = painterResource(R.drawable.ic_calendar),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                modifier = Modifier.size(17.dp),
+            )
         }
     }
 }
+/**
+ * 生成成功面板（v2.2.0 beta12）。
+ *
+ * 一次把三件事说清楚：**文件去哪了 / 解压密码是多少 / 接下来还能干什么**。
+ * 以前这三件事分散在 Toast、剪贴板和另一个提问弹窗里，用户得自己拼起来看。
+ */
+@Composable
+private fun GenerateSuccessDialog(
+    result: GenerateOutcome.Success,
+    autoSendMail: Boolean,
+    /** 还没选过邮箱 App（第一次发送） */
+    firstMailUse: Boolean,
+    rememberChoice: Boolean,
+    onRememberChoiceChange: (Boolean) -> Unit,
+    onRegenerate: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onSendMail: () -> Unit,
+    onShare: () -> Unit,
+    onDone: () -> Unit,
+) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_check),
+                    contentDescription = null,
+                    tint = Color(0xFF00B42A),
+                    modifier = Modifier.size(19.dp),
+                )
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    "已生成加密周报",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        },
+        text = {
+            Column {
+                Text(
+                    result.fileName,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    // ⚠ 提示必须与事实一致：
+                    //    写不进「下载」目录时不能还说「已保存」，
+                    //    否则用户会以为文件丢了。
+                    if (result.savedToDownloads) {
+                        "已保存到系统「下载」目录，并存入「历史报告」。"
+                    } else {
+                        "已存入「历史报告」；未能写入系统「下载」目录，" +
+                            "可在「历史报告」中重新导出。"
+                    },
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+
+                // 密码：加大、居中、高亮，且能一键复制
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "解压密码",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                result.password,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                letterSpacing = 2.sp,
+                            )
+                        }
+                        TextButton(onClick = {
+                            MailHelper.copyToClipboard(context, result.password)
+                            Toast.makeText(context, "密码已复制", Toast.LENGTH_SHORT).show()
+                        }) { Text("复制") }
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                // ── 主操作：发送邮件 ──
+                //
+                // ⚠️ v2.2.0 beta12：第一次用的人看到「再发一次邮件」会懵
+                //    （明明一次都没发过），而且四个动作平铺在一起、
+                //    哪个是「正事」看不出来。
+                //    现在把发送提到**主按钮**，其余三个退成小格子。
+                Button(
+                    onClick = onSendMail,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(9.dp),
+                    contentPadding = PaddingValues(vertical = 12.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_send),
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (autoSendMail) "再发一次邮件" else "发送到邮箱",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                if (firstMailUse) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "第一次发送要先选一下邮箱 App（只选一次，之后会记住）",
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                // 其余三个操作
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QuickAction(
+                        icon = R.drawable.ic_refresh,
+                        text = "再生成一份",
+                        onClick = onRegenerate,
+                        modifier = Modifier.weight(1f),
+                    )
+                    QuickAction(
+                        icon = R.drawable.ic_folder_open,
+                        text = "打开下载目录",
+                        onClick = onOpenDownloads,
+                        modifier = Modifier.weight(1f),
+                    )
+                    QuickAction(
+                        icon = R.drawable.ic_share,
+                        text = "系统分享",
+                        onClick = onShare,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                if (!autoSendMail) {
+                    Spacer(Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = rememberChoice,
+                            onCheckedChange = onRememberChoiceChange,
+                        )
+                        Text(
+                            "记住我的选择，以后每次生成后都直接拉起邮箱 App 发送",
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDone) { Text("完成") }
+        },
+    )
+}
+
+/** 成功面板里的一个快捷操作 */
+@Composable
+private fun QuickAction(
+    icon: Int,
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable { onClick() }
+            .padding(vertical = 11.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.height(5.dp))
+        Text(
+            text,
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/**
+ * 打开系统「下载」目录。
+ *
+ * 用 DocumentsUI 的标准入口。部分 ROM 不认这个 URI 会抛异常 ——
+ * 这时返回 false，由调用方给个提示（文件其实已经存进去了）。
+ */
+private fun openDownloadsFolder(context: android.content.Context): Boolean = runCatching {
+    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+        setDataAndType(
+            android.net.Uri.parse(
+                "content://com.android.externalstorage.documents/document/primary%3ADownload",
+            ),
+            "resource/folder",
+        )
+        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(intent)
+    true
+}.getOrElse { false }

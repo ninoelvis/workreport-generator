@@ -26,6 +26,16 @@ data class ReportDraft(
     val records: List<String> = emptyList(),
     /** 「工作记录」输入框里还没提交的文字 */
     val recordInput: String = "",
+    // ── v2.2.0：周次与解压密码的临时设置 ──
+    /** 生效的周次（手动指定过就是用户的，否则按日期自动算） */
+    val weekRef: com.workreport.app.domain.model.WeekRef? = null,
+    /** 周次是否被手动指定过 */
+    val weekManual: Boolean = false,
+    /** 手动指定的解压密码；null = 用该周周四的日期 */
+    val passwordOverride: String? = null,
+    /** 密码输入模式 */
+    val passwordMode: com.workreport.app.domain.model.PasswordMode =
+        com.workreport.app.domain.model.PasswordMode.DATE,
 ) {
     companion object {
         /**

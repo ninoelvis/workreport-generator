@@ -8,7 +8,9 @@ import com.workreport.app.export.XlsxContentReader
 import com.workreport.app.export.XlsxWriter
 import com.workreport.app.util.SensitiveWordEngine
 import com.workreport.app.util.MaskAnchor
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.util.zip.ZipInputStream
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -75,6 +77,30 @@ class SampleDataParityTest {
         assertEquals(1, plan.weekNum)
     }
 
+    /**
+     * 读出 xlsx 内部每个条目的内容。
+     *
+     * ⚠️ 不能直接比原始字节：xlsx 本身是个 ZIP，ZIP 条目头里带**写入时刻**
+     *    （DOS 时间戳，2 秒一跳）。两次生成只要跨过一个 2 秒边界，
+     *    第 10 个字节就会差 1 —— 内容一模一样，比原始字节却会失败
+     *    （v2.2.0 beta10 撞上过一次）。
+     *
+     *    所以比「每个条目解压后的内容」—— 那才是 Excel 的真正内容。
+     *    （条目内容全部来自静态模板，本身是确定的。）
+     */
+    private fun entries(xlsx: ByteArray): Map<String, ByteArray> {
+        val out = LinkedHashMap<String, ByteArray>()
+        ZipInputStream(ByteArrayInputStream(xlsx)).use { zis ->
+            var e = zis.nextEntry
+            while (e != null) {
+                out[e.name] = zis.readBytes()
+                zis.closeEntry()
+                e = zis.nextEntry
+            }
+        }
+        return out
+    }
+
     @Test
     fun `样本的Excel内容与正式导出逐字一致`() {
         val tmp = File(System.getProperty("java.io.tmpdir"), "wr-parity-${System.nanoTime()}")
@@ -87,7 +113,14 @@ class SampleDataParityTest {
             val b = EncryptedZipReader.readFirstXlsx(sample, plan.password)
             assertNotNull("正式导出解不开", a)
             assertNotNull("样本解不开", b)
-            assertArrayEquals("Excel 内容不一致", a!!, b!!)
+
+            val ea = entries(a!!)
+            val eb = entries(b!!)
+            assertEquals("Excel 内部条目数不一致", ea.size, eb.size)
+            assertEquals("Excel 内部条目名不一致", ea.keys.toList(), eb.keys.toList())
+            ea.keys.forEach { name ->
+                assertArrayEquals("Excel 内部条目内容不一致：$name", ea.getValue(name), eb.getValue(name))
+            }
         } finally {
             tmp.deleteRecursively()
         }

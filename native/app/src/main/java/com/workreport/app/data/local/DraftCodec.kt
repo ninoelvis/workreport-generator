@@ -25,7 +25,36 @@ object DraftCodec {
         lines += b64(draft.recordInput)
         lines += draft.records.size.toString()
         draft.records.forEach { lines += b64(it) }
+        // ── v2.2.0：周次与解压密码的临时设置 ──
+        //
+        // ⚠️ 追加在**最后**，老版本（v2.1.2 及以前）解码时只按行号取前面的字段，
+        //    多出来的行会被忽略 —— 所以新旧草稿互相都能读，不会互相弄坏。
+        lines += if (draft.weekManual) "1" else "0"
+        lines += b64(encodeWeekRef(draft.weekRef))
+        // ⚠️ 这两行是 beta2 的「周次锚点」，beta3 已经不用了
+        //    （周次与工作日期彻底解耦，不再需要锚点）。
+        //    **位置必须留着**，否则老草稿的字段会整体错位 —— 写空串即可。
+        lines += ""
+        lines += ""
+        lines += b64(draft.passwordOverride ?: "")
+        lines += b64(draft.passwordMode.name)
         return lines.joinToString("\n")
+    }
+
+    /** 周次三元组 → "年.月.第N周"（人能看懂，也不会跟别的字段撞） */
+    private fun encodeWeekRef(ref: com.workreport.app.domain.model.WeekRef?): String =
+        if (ref == null) "" else "${ref.year}.${ref.month}.${ref.weekNum}"
+
+    /** 解不出就返回 null（脏数据不该让 App 起不来） */
+    private fun decodeWeekRef(raw: String?): com.workreport.app.domain.model.WeekRef? {
+        if (raw.isNullOrEmpty()) return null
+        val parts = raw.split(".")
+        if (parts.size != 3) return null
+        val y = parts[0].toIntOrNull() ?: return null
+        val m = parts[1].toIntOrNull() ?: return null
+        val w = parts[2].toIntOrNull() ?: return null
+        if (y <= 0 || m !in 1..12 || w <= 0) return null
+        return com.workreport.app.domain.model.WeekRef(y, m, w)
     }
 
     /** 解不出来就返回空草稿，绝不抛异常（脏数据不该让 App 起不来） */
@@ -46,6 +75,16 @@ object DraftCodec {
                 val item = unb64(lines.getOrNull(8 + i))
                 if (item.isNotEmpty()) records.add(item)
             }
+            val tail = 8 + count
+            val weekManual = lines.getOrNull(tail) == "1"
+            val weekRef = decodeWeekRef(unb64(lines.getOrNull(tail + 1)))
+            // tail+2 / tail+3 是 beta2 的「周次锚点」，beta3 已废弃（读出来直接丢）
+            val passwordOverride = unb64(lines.getOrNull(tail + 4)).takeIf { it.isNotEmpty() }
+            val passwordMode = runCatching {
+                com.workreport.app.domain.model.PasswordMode.valueOf(
+                    unb64(lines.getOrNull(tail + 5)).ifEmpty { "DATE" }
+                )
+            }.getOrDefault(com.workreport.app.domain.model.PasswordMode.DATE)
             ReportDraft(
                 timeRange = timeRange,
                 title = title,
@@ -54,6 +93,11 @@ object DraftCodec {
                 planWorks = planWorks,
                 records = records,
                 recordInput = recordInput,
+                // ── v2.2.0：周次与密码的临时设置 ──
+                weekRef = weekRef,
+                weekManual = weekManual && weekRef != null,
+                passwordOverride = passwordOverride,
+                passwordMode = passwordMode,
             )
         } catch (e: Exception) {
             ReportDraft()

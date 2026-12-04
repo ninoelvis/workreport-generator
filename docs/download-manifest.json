@@ -1,22 +1,22 @@
 {
-  "updatedAt": "2026-11-23",
+  "updatedAt": "2026-12-04",
   "dataSource": "本清单为下载页的唯一数据源。维护方式：发布新版本时（1）在 Release 上传名为 workreport-native.apk 的固定文件名资产，使 releases/latest/download/workreport-native.apk 始终指向最新安装包、下载链接永不变；文件名带版本号的 workreport-native-vX.Y.Z.apk 与工程源码包一并上传；（2）修改本文件中的版本号、元信息与更新记录；（3）推送至 main 分支。下载页会自动读取本文件，无需改动页面代码，也不会重新部署。",
   "app": {
     "name": "工作报告生成器",
-    "version": "2.1.2",
-    "versionCode": 41,
-    "releasedAt": "2026-11-23",
-    "sizeBytes": 12442650,
+    "version": "2.2.0",
+    "versionCode": 42,
+    "releasedAt": "2026-12-04",
+    "sizeBytes": 12508750,
     "sizeText": "11.9 MB",
-    "sha256": "1e6dfce024b4f4cd8aa0eba244d54dd981a5edcae7a6cb87fde0ccbb94ffe279",
+    "sha256": "ae7622216e55e2e2049f5d66d7854afd120dcaa6f7842c7eba57b48e78cfe5dd",
     "apkUrl": "https://github.com/ninoelvis/workreport-generator/releases/latest/download/workreport-native.apk",
-    "apkVersionedUrl": "https://github.com/ninoelvis/workreport-generator/releases/download/v2.1.2/workreport-native-v2.1.2.apk",
-    "apkMirrorUrl": "https://3xci8uvpstz6y.space.mcode.cn/workreport-native-v2.1.2.apk",
-    "sourceUrl": "https://github.com/ninoelvis/workreport-generator/releases/download/v2.1.2/workreport-native-source-v2.1.2.zip",
+    "apkVersionedUrl": "https://github.com/ninoelvis/workreport-generator/releases/download/v2.2.0/workreport-native-v2.2.0.apk",
+    "apkMirrorUrl": "https://github.com/ninoelvis/workreport-generator/releases/download/v2.2.0/workreport-native-v2.2.0.apk",
+    "sourceUrl": "https://github.com/ninoelvis/workreport-generator/releases/download/v2.2.0/workreport-native-source-v2.2.0.zip",
     "minAndroid": "Android 12 及以上",
     "techStack": "Kotlin + Jetpack Compose 纯原生实现，不含 WebView 与任何网页资源",
     "certSha256": "05453ccc8e8ddb0395f0e0b1bbcdd95dddaafc8a71a5215ed4605f35f72a07bf",
-    "sourceMirrorUrl": "https://3xci8uvpstz6y.space.mcode.cn/workreport-native-source-v2.1.2.zip"
+    "sourceMirrorUrl": "https://github.com/ninoelvis/workreport-generator/releases/download/v2.2.0/workreport-native-source-v2.2.0.zip"
   },
   "web": {
     "version": "v1.3",
@@ -34,6 +34,21 @@
   },
   "changelog": [
     {
+      "version": "v2.2.0",
+      "date": "2026-12-04",
+      "title": "周次与解压密码分开 · 密码预览与生成成功面板 · 「我的」页文案正式化",
+      "items": [
+        "**周次与解压密码彻底分开**：周次可以手动指定成「2026 年 12 月第 1 周」，它只决定文件名里的年月周和 Excel 标题上的月份；解压密码默认取该日期范围的**周四**（起始日 + 4 天，与 v2.1.2 完全一致），也可以手动指定一个固定密码",
+        "**生成前的密码预览更清楚**：密码放到弹层最上面，加大、居中、高亮，点一下即可复制",
+        "**生成成功后一个面板把事办完**：发送到邮箱 / 再生成一份 / 打开下载目录 / 系统分享，密码可直接复制",
+        "**周次选择更简洁 · 草稿状态一目了然**：选周次的弹层里每行只保留关键信息，右侧不再重复日期；首页显示「草稿已自动保存 · 上次编辑于 x 分钟前」",
+        "**「我的」页文案正式化**：每一项下面的说明改成正式的措辞；与右侧当前值重复的「外观」说明直接去掉；顶栏定稿为单行「WorkReport │ 工作报告生成器」",
+        "**可覆盖安装 v2.1.2 且旧数据无损**：versionCode 41 → 42、Room 数据库版本不变、偏好键名不变、草稿与配置备份的编解码向后兼容，并有自动对拍测试守着",
+        "导出内容、Excel 样式、加密 ZIP 文件名、内层 Excel 文件名、解压密码规则、加密格式**一个字都没改**：7 个红线文件与导出路径 3 个方法体和 v2.1.2 逐字节相同；单元测试 **402/402** 通过（新增升级兼容对拍 6 项、文案护栏 3 项）"
+      ],
+      "current": true
+    },
+    {
       "version": "v2.1.2",
       "date": "2026-11-23",
       "title": "统计页重做：「按周」修 bug、去掉「N 份」、标签两行不叠字",
@@ -45,7 +60,7 @@
         "**首页与引导页副标题缩短**：不再难看地换行，改成「自动生成加密周报 ZIP 并发送邮件」",
         "导出内容、加密 ZIP 文件名、内层 Excel 文件名与样式、解压密码规则 —— **一条红线都没动**"
       ],
-      "current": true
+      "current": false
     },
     {
       "version": "v2.1.1",

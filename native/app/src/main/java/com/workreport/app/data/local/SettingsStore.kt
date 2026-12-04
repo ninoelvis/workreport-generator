@@ -113,15 +113,31 @@ class SettingsStore(context: Context) {
     private val _draft = MutableStateFlow(loadDraft())
     val draft: StateFlow<ReportDraft> = _draft.asStateFlow()
 
+    /**
+     * 草稿最后一次保存的时刻（毫秒；0 = 从来没存过）。
+     *
+     * ⚠️ **单独存一个键**，不去改 [ReportDraft] ——
+     *    草稿结构进配置备份（红线），加字段会改动备份的字节格式。
+     *    这里只多存一个时间戳，备份内容一个字都不变。
+     */
+    private val _draftSavedAt = MutableStateFlow(prefs.getLong(KEY_DRAFT_SAVED_AT, 0L))
+    val draftSavedAt: StateFlow<Long> = _draftSavedAt.asStateFlow()
+
     fun saveDraft(draft: ReportDraft) {
-        prefs.edit().putString(KEY_DRAFT, DraftCodec.encode(draft)).apply()
+        val now = System.currentTimeMillis()
+        prefs.edit()
+            .putString(KEY_DRAFT, DraftCodec.encode(draft))
+            .putLong(KEY_DRAFT_SAVED_AT, now)
+            .apply()
         _draft.value = draft
+        _draftSavedAt.value = now
     }
 
     /** 草稿已随周报产出，清掉 */
     fun clearDraft() {
-        prefs.edit().remove(KEY_DRAFT).apply()
+        prefs.edit().remove(KEY_DRAFT).remove(KEY_DRAFT_SAVED_AT).apply()
         _draft.value = ReportDraft()
+        _draftSavedAt.value = 0L
     }
 
     private fun loadDraft(): ReportDraft =
@@ -418,6 +434,8 @@ class SettingsStore(context: Context) {
         private const val KEY_MAIL_PACKAGE = "preferred_mail_package"
         /** 草稿整体存成一个 JSON，字段编解码见 DraftCodec */
         private const val KEY_DRAFT = "report_draft"
+        /** 草稿最后一次保存的时刻（v2.2.0 beta12） */
+        private const val KEY_DRAFT_SAVED_AT = "draft_saved_at"
         private const val KEY_LAST_TIME_RANGE = "last_time_range"
         private const val KEY_INTRO_SHOWN = "intro_shown"
         private const val KEY_NOTIFICATION_PROMPT_HANDLED = "notification_prompt_handled"

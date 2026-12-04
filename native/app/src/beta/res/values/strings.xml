@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Beta 测试版专用资源。
+
+  beta 的 applicationId 是 com.workreport.app.beta（与正式版不同），
+  所以两个 App 可以同时装在手机上：
+    - 数据、Room 库、SharedPreferences、文件、SAF 授权全部独立
+    - 桌面并存两个图标，靠这个名字区分（正式版还是「工作报告生成器」）
+  -->
+<resources>
+    <string name="app_name">工作报告生成器 Beta</string>
+</resources>
