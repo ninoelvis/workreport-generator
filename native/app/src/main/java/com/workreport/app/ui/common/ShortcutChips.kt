@@ -107,7 +107,7 @@ fun ShortcutChips(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "还没有快捷模板，在「我的」页把常写的重复内容存成模板，这里就能一键插入。",
+                            text = "还没有快捷模板。可在「我的」页新建常用内容模板后一键插入。",
                             fontSize = 11.5.sp,
                             lineHeight = 17.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

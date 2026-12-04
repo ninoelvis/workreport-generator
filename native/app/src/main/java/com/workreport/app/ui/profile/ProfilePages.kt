@@ -121,7 +121,7 @@ fun ProfileNamePage(
     val state by viewModel.state.collectAsStateWithLifecycle()
     ProfileSubPage(
         title = "个人信息",
-        subtitle = "姓名会用在生成的压缩包文件名里",
+        subtitle = "用于生成周报文件名",
         onBack = onBack,
     ) {
         LazyColumn(
@@ -270,7 +270,6 @@ fun ProfileShortcutsPage(
                     SectionCard(
                         title = "复制与分享",
                         icon = R.drawable.ic_upload,
-                        hint = "给同事用",
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
@@ -726,7 +725,7 @@ fun ProfileMailPage(
 
     ProfileSubPage(
         title = "邮件设置",
-        subtitle = "生成后自动拉起邮箱",
+        subtitle = "生成完成后自动打开邮箱",
         onBack = onBack,
     ) {
         LazyColumn(
@@ -1098,7 +1097,7 @@ fun ProfileStoragePage(
 
     ProfileSubPage(
         title = "周报存放目录",
-        subtitle = "自己挑一个文件夹存压缩包",
+        subtitle = "周报压缩包的保存位置",
         onBack = onBack,
     ) {
         LazyColumn(

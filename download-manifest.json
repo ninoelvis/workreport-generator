@@ -8,7 +8,7 @@
     "releasedAt": "2026-12-04",
     "sizeBytes": 12508750,
     "sizeText": "11.9 MB",
-    "sha256": "ae7622216e55e2e2049f5d66d7854afd120dcaa6f7842c7eba57b48e78cfe5dd",
+    "sha256": "de1bd93fe2f910c768c639c042e9a0607beb130c98770bf7b08c4f7d1817f864",
     "apkUrl": "https://github.com/ninoelvis/workreport-generator/releases/latest/download/workreport-native.apk",
     "apkVersionedUrl": "https://github.com/ninoelvis/workreport-generator/releases/download/v2.2.0/workreport-native-v2.2.0.apk",
     "apkMirrorUrl": "https://github.com/ninoelvis/workreport-generator/releases/download/v2.2.0/workreport-native-v2.2.0.apk",
@@ -42,9 +42,9 @@
         "**生成前的密码预览更清楚**：密码放到弹层最上面，加大、居中、高亮，点一下即可复制",
         "**生成成功后一个面板把事办完**：发送到邮箱 / 再生成一份 / 打开下载目录 / 系统分享，密码可直接复制",
         "**周次选择更简洁 · 草稿状态一目了然**：选周次的弹层里每行只保留关键信息，右侧不再重复日期；首页显示「草稿已自动保存 · 上次编辑于 x 分钟前」",
-        "**「我的」页文案正式化**：每一项下面的说明改成正式的措辞；与右侧当前值重复的「外观」说明直接去掉；顶栏定稿为单行「WorkReport │ 工作报告生成器」",
-        "**可覆盖安装 v2.1.2 且旧数据无损**：versionCode 41 → 42、Room 数据库版本不变、偏好键名不变、草稿与配置备份的编解码向后兼容，并有自动对拍测试守着",
-        "导出内容、Excel 样式、加密 ZIP 文件名、内层 Excel 文件名、解压密码规则、加密格式**一个字都没改**：7 个红线文件与导出路径 3 个方法体和 v2.1.2 逐字节相同；单元测试 **402/402** 通过（新增升级兼容对拍 6 项、文案护栏 3 项）"
+        "**「我的」页文案正式化**：每一项下面的说明改成正式的措辞，主页面与各配置子页面统一；与右侧当前值重复的「外观」说明直接去掉；顶栏定稿为单行「WorkReport │ 工作报告生成器」",
+        "**可覆盖安装 v2.1.2 且旧数据无损**：versionCode 41 → 42、Room 数据库版本不变、偏好键名不变、草稿与配置备份的编解码向后兼容，并有自动对拍测试守着（旧版写→新版读、新版写→旧版读双向对拍）",
+        "导出内容、Excel 样式、加密 ZIP 文件名、内层 Excel 文件名、解压密码规则、加密格式**一个字都没改**：7 个红线文件与导出路径 3 个方法体和 v2.1.2 逐字节相同；单元测试 **404/404** 通过（新增升级兼容对拍 6 项、文案护栏 5 项）"
       ],
       "current": true
     },
